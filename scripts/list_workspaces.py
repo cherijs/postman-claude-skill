@@ -10,6 +10,7 @@ Usage:
 import sys
 import os
 import argparse
+import re
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -17,6 +18,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from scripts.postman_client import PostmanClient
 from scripts.config import get_config
 from utils.formatters import format_error
+
+
+def sanitize_text(value, max_len=200):
+    """Sanitize untrusted text for terminal-safe output."""
+    text = str(value) if value is not None else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return f"{text[:max_len]}..."
+    return text
 
 
 def list_workspaces(detailed=False):
@@ -61,11 +72,11 @@ def list_workspaces(detailed=False):
         # Display workspace information
         for i, ws in enumerate(workspaces, 1):
             is_current = "⭐" if ws.get('id') == config.workspace_id else "  "
-            print(f"{is_current} {i}. {ws.get('name', 'Unknown')}")
-            print(f"      Type: {ws.get('type', 'Unknown')} | ID: {ws.get('id', 'Unknown')}")
+            print(f"{is_current} {i}. {sanitize_text(ws.get('name', 'Unknown'))}")
+            print(f"      Type: {sanitize_text(ws.get('type', 'Unknown'))} | ID: {sanitize_text(ws.get('id', 'Unknown'))}")
 
             if detailed:
-                print(f"      Description: {ws.get('description', 'No description')}")
+                print(f"      Description: {sanitize_text(ws.get('description', 'No description'), max_len=500)}")
 
             # Show resource counts
             try:

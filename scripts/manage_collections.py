@@ -7,12 +7,36 @@ import sys
 import os
 import json
 import argparse
+import re
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from scripts.config import PostmanConfig
 from scripts.postman_client import PostmanClient
+
+SENSITIVE_VARIABLE_PATTERNS = (
+    "key", "token", "secret", "password", "passwd", "pwd",
+    "auth", "credential", "private", "bearer", "authorization"
+)
+
+
+def sanitize_text(value, max_len=200):
+    """Sanitize untrusted text for terminal-safe output."""
+    text = str(value) if value is not None else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return f"{text[:max_len]}..."
+    return text
+
+
+def mask_variable_value(key, value):
+    """Mask likely-sensitive variable values."""
+    key_lower = str(key or "").lower()
+    if any(pattern in key_lower for pattern in SENSITIVE_VARIABLE_PATTERNS):
+        return "[MASKED]"
+    return sanitize_text(value, max_len=120)
 
 
 def create_minimal_collection(name, description=""):
@@ -147,34 +171,34 @@ Examples:
 
             print(f"\nFound {len(collections)} collection(s):\n")
             for i, collection in enumerate(collections, 1):
-                print(f"{i}. {collection.get('name', 'Unnamed')}")
+                print(f"{i}. {sanitize_text(collection.get('name', 'Unnamed'))}")
                 print(f"   UID: {collection.get('uid', 'N/A')}")
                 if collection.get('owner'):
-                    print(f"   Owner: {collection['owner']}")
+                    print(f"   Owner: {sanitize_text(collection['owner'])}")
                 print()
 
         elif args.get:
             print(f"Fetching collection details for {args.get}...")
             collection = client.get_collection(args.get)
 
-            print(f"\nCollection: {collection.get('info', {}).get('name', 'Unnamed')}")
+            print(f"\nCollection: {sanitize_text(collection.get('info', {}).get('name', 'Unnamed'))}")
             print(f"UID: {collection.get('info', {}).get('_postman_id', 'N/A')}")
             print(f"Schema: {collection.get('info', {}).get('schema', 'N/A')}")
 
             if collection.get('info', {}).get('description'):
-                print(f"\nDescription:\n{collection['info']['description']}")
+                print(f"\nDescription:\n{sanitize_text(collection['info']['description'], max_len=2000)}")
 
             items = collection.get('item', [])
             if items:
                 print(f"\nRequests ({len(items)}):")
                 for item in items:
-                    print(f"  - {item.get('name', 'Unnamed')}")
+                    print(f"  - {sanitize_text(item.get('name', 'Unnamed'))}")
                     if 'request' in item:
                         method = item['request'].get('method', 'N/A')
                         url = item['request'].get('url', {})
                         if isinstance(url, dict):
                             url = url.get('raw', 'N/A')
-                        print(f"    {method} {url}")
+                        print(f"    {sanitize_text(method)} {sanitize_text(url, max_len=300)}")
             else:
                 print("\nNo requests in this collection.")
 
@@ -182,7 +206,9 @@ Examples:
             if variables:
                 print(f"\nVariables ({len(variables)}):")
                 for var in variables:
-                    print(f"  - {var.get('key', 'N/A')}: {var.get('value', 'N/A')}")
+                    key = sanitize_text(var.get('key', 'N/A'))
+                    value = mask_variable_value(key, var.get('value', 'N/A'))
+                    print(f"  - {key}: {value}")
 
         elif args.create:
             if not args.name:

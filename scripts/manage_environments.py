@@ -7,12 +7,37 @@ import sys
 import os
 import json
 import argparse
+import re
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from scripts.config import PostmanConfig
 from scripts.postman_client import PostmanClient
+
+SENSITIVE_VARIABLE_PATTERNS = (
+    "key", "token", "secret", "password", "passwd", "pwd",
+    "auth", "credential", "private", "bearer", "authorization"
+)
+
+
+def sanitize_text(value, max_len=200):
+    """Sanitize untrusted text for terminal-safe output."""
+    text = str(value) if value is not None else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return f"{text[:max_len]}..."
+    return text
+
+
+def should_mask_value(key, var_type):
+    """Mask explicit secret types and likely-sensitive variable names."""
+    if str(var_type or "").lower() == "secret":
+        return True
+
+    key_lower = str(key or "").lower()
+    return any(pattern in key_lower for pattern in SENSITIVE_VARIABLE_PATTERNS)
 
 
 def create_minimal_environment(name, values=None):
@@ -140,30 +165,30 @@ Examples:
 
             print(f"\nFound {len(environments)} environment(s):\n")
             for i, env in enumerate(environments, 1):
-                print(f"{i}. {env.get('name', 'Unnamed')}")
+                print(f"{i}. {sanitize_text(env.get('name', 'Unnamed'))}")
                 print(f"   UID: {env.get('uid', 'N/A')}")
                 if env.get('owner'):
-                    print(f"   Owner: {env['owner']}")
+                    print(f"   Owner: {sanitize_text(env['owner'])}")
                 print()
 
         elif args.get:
             print(f"Fetching environment details for {args.get}...")
             environment = client.get_environment(args.get)
 
-            print(f"\nEnvironment: {environment.get('name', 'Unnamed')}")
+            print(f"\nEnvironment: {sanitize_text(environment.get('name', 'Unnamed'))}")
             print(f"UID: {environment.get('uid', 'N/A')}")
 
             values = environment.get('values', [])
             if values:
                 print(f"\nVariables ({len(values)}):")
                 for var in values:
-                    key = var.get('key', 'N/A')
-                    value = var.get('value', 'N/A')
+                    key = sanitize_text(var.get('key', 'N/A'))
+                    value = sanitize_text(var.get('value', 'N/A'), max_len=120)
                     var_type = var.get('type', 'default')
                     enabled = var.get('enabled', True)
 
-                    # Mask secret values
-                    if var_type == 'secret':
+                    # Mask secret values (by explicit type or sensitive key pattern)
+                    if should_mask_value(key, var_type):
                         value = '********'
 
                     status = '✓' if enabled else '✗'

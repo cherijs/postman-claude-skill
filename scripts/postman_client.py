@@ -7,6 +7,8 @@ import os
 import warnings
 import subprocess
 import json
+import tempfile
+import re
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -99,6 +101,49 @@ class PostmanClient:
             )
             self.api_version_warned = True
 
+    def _safe_debug_body_preview(self, body, max_chars=200):
+        """
+        Create a debug-friendly response preview with secret redaction.
+
+        Args:
+            body: Raw response body
+            max_chars: Maximum preview length
+
+        Returns:
+            Sanitized and redacted preview string
+        """
+        sensitive_markers = (
+            "key", "token", "secret", "password", "passwd", "pwd",
+            "auth", "credential", "private", "bearer", "authorization"
+        )
+
+        def redact(value):
+            if isinstance(value, dict):
+                redacted = {}
+                for key, item in value.items():
+                    key_lower = str(key).lower()
+                    if any(marker in key_lower for marker in sensitive_markers):
+                        redacted[key] = "[REDACTED]"
+                    else:
+                        redacted[key] = redact(item)
+                return redacted
+            if isinstance(value, list):
+                return [redact(item) for item in value]
+            return value
+
+        try:
+            parsed = json.loads(body)
+            safe_value = redact(parsed)
+            preview = json.dumps(safe_value, separators=(",", ":"), ensure_ascii=True)
+        except Exception:
+            # Fallback for non-JSON responses
+            preview = re.sub(r"[\x00-\x1f\x7f]", " ", body)
+            preview = re.sub(r"\s+", " ", preview).strip()
+
+        if len(preview) > max_chars:
+            return f"{preview[:max_chars]}..."
+        return preview
+
     def _make_request(self, method, endpoint, **kwargs):
         """
         Make an API request with retry logic and enhanced error handling.
@@ -125,7 +170,9 @@ class PostmanClient:
         url = f"{self.config.base_url}{endpoint}"
 
         # Build curl command
-        curl_cmd = ['curl', '-s', '-k', '-i']  # silent, skip cert verification, include headers
+        curl_cmd = ['curl', '-sS', '-i']  # silent, show errors, include headers
+        if self.config.insecure_tls:
+            curl_cmd.append('-k')
 
         # Add HTTP method for non-GET requests
         if method.upper() != 'GET':
@@ -138,33 +185,47 @@ class PostmanClient:
             curl_cmd.extend(['-d', json_data])
             curl_cmd.extend(['-H', 'Content-Type: application/json'])
 
-        # Add headers (skip Content-Type if we already added it for JSON)
+        # Build headers separately and pass them via a temporary file.
+        # This avoids exposing API keys in process arguments.
+        header_lines = []
         for key, value in self.config.headers.items():
             if key.lower() == 'content-type' and has_json_body:
                 continue  # Skip duplicate Content-Type
-            curl_cmd.extend(['-H', f"{key}: {value}"])
+            header_lines.append(f"{key}: {value}")
 
         # Add timeout
         timeout = kwargs.get('timeout', self.config.timeout)
         curl_cmd.extend(['--max-time', str(timeout)])
 
-        # Add URL
-        curl_cmd.append(url)
-
         def execute_curl():
             """Execute curl command and return parsed response."""
+            header_file_path = None
             try:
                 # Use environment as-is - the proxy is configured correctly
                 # and removing it breaks DNS resolution
                 env = os.environ.copy()
 
-                # Debug: print curl command if POSTMAN_DEBUG is set
+                cmd = list(curl_cmd)
+                if header_lines:
+                    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', delete=False) as header_file:
+                        header_file.write("\n".join(header_lines))
+                        header_file.write("\n")
+                        header_file_path = header_file.name
+                    cmd.extend(['-H', f"@{header_file_path}"])
+
+                # Add URL last to avoid treating options as URLs
+                cmd.append(url)
+
+                # Debug: print request metadata only (never secrets)
                 if os.getenv('POSTMAN_DEBUG'):
-                    print(f"DEBUG: Executing curl command: {' '.join(curl_cmd[:10])}... {url}", file=sys.stderr)
+                    print(f"DEBUG: Executing request: {method.upper()} {url}", file=sys.stderr)
                     print(f"DEBUG: Using proxy: {env.get('https_proxy', 'none')}", file=sys.stderr)
+                    print(f"DEBUG: TLS verification: {'disabled' if self.config.insecure_tls else 'enabled'}", file=sys.stderr)
+                    debug_raw_body = os.getenv("POSTMAN_DEBUG_RAW_BODY", "false").lower() in ("true", "1", "yes")
+                    print(f"DEBUG: Raw body preview: {'enabled' if debug_raw_body else 'disabled'}", file=sys.stderr)
 
                 result = subprocess.run(
-                    curl_cmd,
+                    cmd,
                     capture_output=True,
                     text=True,
                     timeout=timeout + 5,  # Add buffer to subprocess timeout
@@ -176,8 +237,7 @@ class PostmanClient:
                     stdout = result.stdout.strip() if result.stdout else ""
                     error_msg = stderr or stdout or "Unknown curl error"
                     raise NetworkError(
-                        message=f"Curl failed (exit code {result.returncode}): {error_msg}\n"
-                                f"Command: {' '.join(curl_cmd[:4])}... {url}"
+                        message=f"Curl failed (exit code {result.returncode}): {error_msg}"
                     )
 
                 # Parse response (headers + body)
@@ -207,7 +267,14 @@ class PostmanClient:
                 if os.getenv('POSTMAN_DEBUG'):
                     print(f"DEBUG: Headers (first 200 chars): {headers_text[:200]}", file=sys.stderr)
                     print(f"DEBUG: Response body length: {len(body)}", file=sys.stderr)
-                    print(f"DEBUG: Response body (first 200 chars): {body[:200]}", file=sys.stderr)
+                    debug_raw_body = os.getenv("POSTMAN_DEBUG_RAW_BODY", "false").lower() in ("true", "1", "yes")
+                    if debug_raw_body:
+                        print(f"DEBUG: Response body raw preview: {body[:200]}", file=sys.stderr)
+                    else:
+                        print(
+                            f"DEBUG: Response body preview: {self._safe_debug_body_preview(body)}",
+                            file=sys.stderr
+                        )
 
                 # Extract status code from headers
                 status_line = headers_text.split('\n')[0]
@@ -255,6 +322,9 @@ class PostmanClient:
                 if isinstance(e, (NetworkError, TimeoutError)):
                     raise
                 raise NetworkError(message=f"Request failed: {str(e)}", original_error=e) from e
+            finally:
+                if header_file_path and os.path.exists(header_file_path):
+                    os.unlink(header_file_path)
 
         try:
             # Use retry handler
