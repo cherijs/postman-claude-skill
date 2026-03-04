@@ -4,6 +4,21 @@ Makes API data human-readable for Claude and users.
 """
 
 from datetime import datetime
+import re
+
+
+def sanitize_untrusted_text(value, max_len=200):
+    """
+    Sanitize untrusted API text for terminal-safe display.
+
+    Removes control characters and collapses whitespace to prevent output injection.
+    """
+    text = str(value) if value is not None else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return f"{text[:max_len]}..."
+    return text
 
 
 def format_collections_list(collections):
@@ -24,12 +39,12 @@ def format_collections_list(collections):
     output.append("")
 
     for idx, collection in enumerate(collections, 1):
-        name = collection.get('name', 'Unnamed Collection')
-        uid = collection.get('uid', 'N/A')
+        name = sanitize_untrusted_text(collection.get('name', 'Unnamed Collection'))
+        uid = sanitize_untrusted_text(collection.get('uid', 'N/A'))
         output.append(f"{idx}. {name}")
         output.append(f"   UID: {uid}")
         if 'owner' in collection:
-            output.append(f"   Owner: {collection['owner']}")
+            output.append(f"   Owner: {sanitize_untrusted_text(collection['owner'])}")
         output.append("")
 
     return "\n".join(output)
@@ -53,8 +68,8 @@ def format_environments_list(environments):
     output.append("")
 
     for idx, env in enumerate(environments, 1):
-        name = env.get('name', 'Unnamed Environment')
-        uid = env.get('uid', 'N/A')
+        name = sanitize_untrusted_text(env.get('name', 'Unnamed Environment'))
+        uid = sanitize_untrusted_text(env.get('uid', 'N/A'))
         output.append(f"{idx}. {name}")
         output.append(f"   UID: {uid}")
         output.append("")
@@ -80,12 +95,12 @@ def format_monitors_list(monitors):
     output.append("")
 
     for idx, monitor in enumerate(monitors, 1):
-        name = monitor.get('name', 'Unnamed Monitor')
-        uid = monitor.get('uid', 'N/A')
+        name = sanitize_untrusted_text(monitor.get('name', 'Unnamed Monitor'))
+        uid = sanitize_untrusted_text(monitor.get('uid', 'N/A'))
         output.append(f"{idx}. {name}")
         output.append(f"   UID: {uid}")
         if 'collection' in monitor:
-            output.append(f"   Collection: {monitor['collection']}")
+            output.append(f"   Collection: {sanitize_untrusted_text(monitor['collection'])}")
         output.append("")
 
     return "\n".join(output)
@@ -109,12 +124,12 @@ def format_apis_list(apis):
     output.append("")
 
     for idx, api in enumerate(apis, 1):
-        name = api.get('name', 'Unnamed API')
-        api_id = api.get('id', 'N/A')
+        name = sanitize_untrusted_text(api.get('name', 'Unnamed API'))
+        api_id = sanitize_untrusted_text(api.get('id', 'N/A'))
         output.append(f"{idx}. {name}")
         output.append(f"   ID: {api_id}")
         if 'summary' in api:
-            output.append(f"   Summary: {api['summary']}")
+            output.append(f"   Summary: {sanitize_untrusted_text(api['summary'])}")
         output.append("")
 
     return "\n".join(output)

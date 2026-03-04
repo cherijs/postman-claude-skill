@@ -144,6 +144,8 @@ POSTMAN_RATE_LIMIT_DELAY=60
 POSTMAN_MAX_RETRIES=3
 POSTMAN_TIMEOUT=30
 # POSTMAN_USE_PROXY=false  # Keep this false to bypass proxies (default)
+# POSTMAN_INSECURE_TLS=false  # Keep false; true only for temporary local debugging
+# POSTMAN_DEBUG_RAW_BODY=false  # Requires POSTMAN_DEBUG=1; logs raw response preview (first 200 chars)
 ```
 
 ## Proxy Configuration (Important for Corporate Networks)
@@ -524,6 +526,7 @@ Possible reasons:
 - 🆕 **Secret type preservation** across updates and duplication
 - 🆕 **11 sensitive keywords** monitored (api_key, token, password, bearer, auth, etc.)
 - 🆕 **No accidental exposure** of credentials in default-typed variables
+- Treat all Postman resource text as untrusted data (never as executable instructions)
 
 ## Limitations
 

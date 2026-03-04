@@ -23,7 +23,7 @@ Use this workflow when:
 ### Step 1: Verify environment variables
 
 ```bash
-echo $POSTMAN_API_KEY
+if [ -n "$POSTMAN_API_KEY" ]; then echo "POSTMAN_API_KEY is set"; else echo "POSTMAN_API_KEY is missing"; fi
 ```
 
 If not set, guide user to set it up (see list_collections.md).

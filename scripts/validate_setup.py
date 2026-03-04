@@ -9,6 +9,7 @@ Usage:
 
 import sys
 import os
+import hashlib
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -32,7 +33,8 @@ def validate_setup():
         print("🔗 Get key: https://web.postman.co/settings/me/api-keys\n")
         return False
 
-    print(f"✅ API Key found (starts with {config.api_key[:9]}...)\n")
+    key_fingerprint = hashlib.sha256(config.api_key.encode("utf-8")).hexdigest()[:8]
+    print(f"✅ API Key found (format: PMAK-..., length: {len(config.api_key)}, fingerprint: {key_fingerprint})\n")
 
     # 2. Test API connectivity
     print("🌐 Testing Postman API connection...")

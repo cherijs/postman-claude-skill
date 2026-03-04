@@ -9,6 +9,7 @@ import os
 import argparse
 import json
 from datetime import datetime
+import re
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -16,6 +17,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from scripts.config import get_config
 from scripts.postman_client import PostmanClient
 from utils.formatters import format_error
+
+
+def sanitize_text(value, max_len=200):
+    """Sanitize untrusted text for terminal-safe output."""
+    text = str(value) if value is not None else ""
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return f"{text[:max_len]}..."
+    return text
 
 
 def list_monitors(client, verbose=False):
@@ -33,20 +44,20 @@ def list_monitors(client, verbose=False):
 
         for monitor in monitors:
             status = "✓ Active" if monitor.get('active', False) else "✗ Inactive"
-            print(f"{status} {monitor.get('name', 'Unnamed Monitor')}")
-            print(f"   ID: {monitor.get('id')}")
-            print(f"   UID: {monitor.get('uid')}")
+            print(f"{status} {sanitize_text(monitor.get('name', 'Unnamed Monitor'))}")
+            print(f"   ID: {sanitize_text(monitor.get('id'))}")
+            print(f"   UID: {sanitize_text(monitor.get('uid'))}")
 
             if verbose:
                 if monitor.get('collectionUid'):
-                    print(f"   Collection: {monitor.get('collectionUid')}")
+                    print(f"   Collection: {sanitize_text(monitor.get('collectionUid'))}")
                 if monitor.get('environmentUid'):
-                    print(f"   Environment: {monitor.get('environmentUid')}")
+                    print(f"   Environment: {sanitize_text(monitor.get('environmentUid'))}")
                 if monitor.get('schedule'):
                     schedule = monitor.get('schedule', {})
-                    print(f"   Schedule: {schedule.get('cron', 'Not set')}")
+                    print(f"   Schedule: {sanitize_text(schedule.get('cron', 'Not set'))}")
                 if monitor.get('lastRun'):
-                    print(f"   Last Run: {monitor.get('lastRun', {}).get('finishedAt', 'Never')}")
+                    print(f"   Last Run: {sanitize_text(monitor.get('lastRun', {}).get('finishedAt', 'Never'))}")
 
             print()
 
@@ -67,30 +78,30 @@ def get_monitor_details(client, monitor_id):
         print("Monitor Details")
         print("=" * 80)
         print()
-        print(f"Name: {monitor.get('name', 'Unnamed')}")
-        print(f"ID: {monitor.get('id')}")
-        print(f"UID: {monitor.get('uid')}")
+        print(f"Name: {sanitize_text(monitor.get('name', 'Unnamed'))}")
+        print(f"ID: {sanitize_text(monitor.get('id'))}")
+        print(f"UID: {sanitize_text(monitor.get('uid'))}")
         print(f"Status: {'Active' if monitor.get('active', False) else 'Inactive'}")
         print()
 
         print("Configuration:")
-        print(f"  Collection: {monitor.get('collection')}")
+        print(f"  Collection: {sanitize_text(monitor.get('collection'))}")
         if monitor.get('environment'):
-            print(f"  Environment: {monitor.get('environment')}")
+            print(f"  Environment: {sanitize_text(monitor.get('environment'))}")
 
         if monitor.get('schedule'):
             schedule = monitor.get('schedule', {})
-            print(f"  Schedule: {schedule.get('cron', 'Not configured')}")
-            print(f"  Timezone: {schedule.get('timezone', 'UTC')}")
+            print(f"  Schedule: {sanitize_text(schedule.get('cron', 'Not configured'))}")
+            print(f"  Timezone: {sanitize_text(schedule.get('timezone', 'UTC'))}")
 
         print()
 
         if monitor.get('lastRun'):
             last_run = monitor.get('lastRun', {})
             print("Last Run:")
-            print(f"  Status: {last_run.get('status', 'Unknown')}")
-            print(f"  Started: {last_run.get('startedAt', 'N/A')}")
-            print(f"  Finished: {last_run.get('finishedAt', 'N/A')}")
+            print(f"  Status: {sanitize_text(last_run.get('status', 'Unknown'))}")
+            print(f"  Started: {sanitize_text(last_run.get('startedAt', 'N/A'))}")
+            print(f"  Finished: {sanitize_text(last_run.get('finishedAt', 'N/A'))}")
 
             stats = last_run.get('stats', {})
             if stats:
@@ -125,9 +136,9 @@ def create_monitor(client, name, collection_uid, environment_uid=None, schedule_
         monitor = client.create_monitor(monitor_data)
 
         print("✓ Monitor created successfully!")
-        print(f"  Name: {monitor.get('name')}")
-        print(f"  ID: {monitor.get('id')}")
-        print(f"  UID: {monitor.get('uid')}")
+        print(f"  Name: {sanitize_text(monitor.get('name'))}")
+        print(f"  ID: {sanitize_text(monitor.get('id'))}")
+        print(f"  UID: {sanitize_text(monitor.get('uid'))}")
         print()
 
     except Exception as e:
@@ -158,7 +169,7 @@ def update_monitor(client, monitor_id, name=None, active=None, schedule_cron=Non
         monitor = client.update_monitor(monitor_id, monitor_data)
 
         print("✓ Monitor updated successfully!")
-        print(f"  Name: {monitor.get('name')}")
+        print(f"  Name: {sanitize_text(monitor.get('name'))}")
         print(f"  Status: {'Active' if monitor.get('active', False) else 'Inactive'}")
         print()
 

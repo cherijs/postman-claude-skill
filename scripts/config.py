@@ -73,6 +73,7 @@ class PostmanConfig:
         self.rate_limit_delay = int(os.getenv("POSTMAN_RATE_LIMIT_DELAY", "60"))
         self.max_retries = int(os.getenv("POSTMAN_MAX_RETRIES", "3"))
         self.timeout = int(os.getenv("POSTMAN_TIMEOUT", "10"))
+        self.insecure_tls = os.getenv("POSTMAN_INSECURE_TLS", "false").lower() in ("true", "1", "yes")
 
         # Proxy settings
         # By default, bypass all proxies to avoid "403 Forbidden" proxy errors

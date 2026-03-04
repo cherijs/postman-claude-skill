@@ -25,6 +25,7 @@ from utils.formatters import (
     format_monitors_list,
     format_apis_list,
     format_workspace_summary,
+    sanitize_untrusted_text,
     format_error
 )
 
@@ -105,7 +106,7 @@ def main():
             if config.workspace_id:
                 try:
                     workspace = client.get_workspace(config.workspace_id)
-                    workspace_name = workspace.get('name', 'Unknown')
+                    workspace_name = sanitize_untrusted_text(workspace.get('name', 'Unknown'))
                     print(f"📁 Workspace: {workspace_name}\n")
                 except:
                     pass  # Continue even if workspace fetch fails
